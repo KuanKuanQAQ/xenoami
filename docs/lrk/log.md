@@ -146,3 +146,38 @@
 - 补齐 [逐提交说明与配套索引](commits/README.md)，核对通知中继说明中的指针、生命周期和测试配置表述；收录 doc 28–30 及 [接手理解报告](31-project-handover-2026-11-16.md)。历史日志中的“尚未提交”描述当时状态，以本条记录为后续进展。
 - 本次父仓库提交将 `linux-evl` 指针从 `daed79c1cd9b` 更新到 `458f163d4386`，`libevl` 从 `db33f300adcf` 更新到 `07eeff23e0b8`；原版对照内核和 LKL 指针保持不变。libevl 工作区 `.gitignore` 的本地 `.cache` 条目保留，不包含在这些提交中。
 - 本次没有修改实现，也没有重跑构建或 QEMU 测试；74/78、TP 和 quota 的结果均为历史记录。交接检查包括文档相对链接、代码围栏、差异空白检查、提交顺序及配套版本核对。安全隔离、可信句柄表及既有待办仍未完成。
+
+## 2026-11-16 thread 专题分析与源码导读
+
+- 写 [32-thread-change-review.md](32-thread-change-review.md)，对照原版 `5f5548b11fbd` 和当前 `458f163d4386`，梳理 thread.c 四次直接修改及调度、系统调用、时钟、factory、通知、同步和用户库的配套影响。
+- 静态分析记录：killall 锁外打印的 name 生命周期、退出 completion 先于通知 drain、中继同一记录跨 CPU 投递的 BUSY 表达能力、attach/stop 缺少覆盖完整创建区间的同步。重新确认 GET_STATE、attach 名字/lockdep 回滚，补充 prepare_creds 失败的 sstate 泄漏和查询输出未整体初始化。并发后果尚未运行时复现，均未修改实现。
+- 写 [33-thread-lifecycle-guide.md](33-thread-lifecycle-guide.md)，逐字段讲解核心结构，沿创建、等待、调度、Linux 事件和销毁解释全部 101 个不同函数名（102 个定义，含 stats_show 的两个配置分支），并附行号与章节索引。标出当前源码与意图不一致的状态位检查及时间片失败处理，作为后续审计事项。
+- 本次只新增文档和目录/日志记录；没有重跑内核构建或 QEMU，也没有将建议当成已实施改造。
+
+## 2026-11-16 安全目标与完整样例海报
+
+- 根据后续讨论制作 34 安全目标海报，本地保留 PDF、PNG 和 SVG，仓库收录[生成源码](figs/src/security-goals-poster.py)。采用一页 A3，对照原版 EVL 与目标架构，串起可信创建、实时控制、Linux 异步协作和故障 / 退出。
+- 保留强攻击模型：攻击者可劫持 Linux 内核控制流并操纵不可信状态；不能绕过可信门执行敏感操作是需实现的保证。方法同时覆盖 Z/z 依赖截断、关键应用及内核执行状态保护、可执行代码全生命周期检查、门的跳转安全，以及中断 / 时钟 / DMA 和资源预算。
+- 明确区分已提交的局部边界改造与尚未部署的保护机制；样例的 1 ms 周期及截止时间为设计参数。静态创建、关键循环不切入 Linux 是首版样例约束，不能据此宣称普通 Linux 程序自动获得实时或安全保证。
+- 验证 PDF 为单页、中文和拉丁字符可搜索且正常显示，检查预览排版、SVG 格式和文档差异。本次没有修改内核 / libevl，也没有运行安全或实时性测试。
+
+## 安全目标与验证方案的文档重写
+
+- 按用户提出的五个问题写 [35-security-model-and-evaluation.md](35-security-model-and-evaluation.md)：威胁模型、安全目标、具体任务改造、与其他系统的比较、验证方案。威胁模型先定义攻击者和信任前提，不使用 Z/z；在保护性质明确后才推导边界方法。
+- 保留内核控制流已被劫持的强攻击能力，将敏感操作拦截、可执行代码准入、映射及 DMA 保护列为防御义务。任务范围包含应用和关键输入输出路径，区分 Linux 辅助服务失败时继续控制与必需输入失效时按期降级。
+- 用固定目标轨迹的 1 ms 控制任务讲清原版 EVL 与目标创建、内存、通信和退出方式；把同核算力、保护开销和工程复用列为可验证、可否定的比较假设，补充原版 EVL、PREEMPT_RT、Jailhouse 和指定 RTOS 的基线安排。
+- 更新目录开头的项目定位和阅读入口。文档中的平台、预算及任务参数仍属设计方案；本次只检查内容、来源和链接，没有修改实现或运行攻击、时延实验。
+
+## 2026-11-17 OOB 线程定向通知源码导读
+
+- 新增 [36-oob-thread-notification-code-walkthrough.md](36-oob-thread-notification-code-walkthrough.md)，从现有 `monitor-event-targeted.c` 测试出发，逐段对应源码解释接收者等待、发送者标记目标、释放关联互斥锁、EVL 唤醒和接收者重新持锁的完整正常路径。
+- 区分用户库与内核两个同名 `evl_signal_thread()`，解释 `EVL_THRIOC_SIGNAL`、`EVL_MONIOC_WAIT/EXIT`、内部 `-ENODATA`、event/gate 共享标记和线程 `EVL_T_SIGNAL` 的作用，并对照 Linux 信号、既有 IB 通知中继及 `inband_event_notify()`。
+- 文档附 27 段源码节选、文件行号链接和时序图；核对节选与当前源码一致、链接目标及围栏完整性。仅修改文档，没有修改内核或 libevl 实现，没有重跑运行时测试。
+
+## 2026-11-30 保留的系统能力与温控应用骨架
+
+- 新增 [37-xenomai-benefits-and-preservation-goals.md](37-xenomai-benefits-and-preservation-goals.md)，区分 Linux 服务与非实时软件生态，说明共享 CPU、异步服务、普通软件复用、低开销消费实时数据及恶意 Linux 下正确性／实时性的关系。对比 PREEMPT_RT、静态分区、带实时调度的 hypervisor、独立 RTOS 和 OpenAMP 组合，不把安全目标写成原版 EVL 已有保证。
+- 在 `libevl/tests/thermal-loop.c` 加入一个模拟温控应用并接入 Meson：1 ms 周期、两个进程同 CPU、16 条记录的非阻塞 xbuf、Linux CSV 记录。准备和退出使用现有 Linux／EVL API，尚未接入完整可信启动、句柄、对象生命周期及硬件保护。
+- 新增 [38-thermal-loop-walkthrough.md](38-thermal-loop-walkthrough.md)，按准备、fork、attach、周期控制、Linux 消费和收尾讲解，列出后续改写点。
+- 在用户澄清“现阶段不需要运行测试”之前，已完成应用编译和当前内核重建，并在 QEMU/KVM 中运行了现有接口的样例：正常、暂停接收 500 ms、暂停接收 3000 ms 均完成 2000 轮，完整轨迹摘要相同；输出失败和打开失败返回错误。构建有 objtool／LKL section 警告，不能称为无警告构建。记录位于本地 `build/thermal-loop-kernel-build.log` 和 `build/thermal-loop-check/qemu.log`。
+- 上述运行不验证尚未实现的安全设计。按用户后续指示停止运行验证，将应用定位为当前设计和实现的具体讨论对象；文档中的验证流程留待相关改写完成后使用。本次没有修改内核源码、提交或推送。

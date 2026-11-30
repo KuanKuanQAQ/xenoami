@@ -1,6 +1,8 @@
 # EVL × LKL 设计与实现记录
 
-目标：把 Xenomai 4 EVL 核心对 Linux 函数的依赖迁移到 LKL 上，由 EVL 为 LKL 提供 host_ops。
+当前目标：在 Linux 内核失陷的威胁下，保护关键实时任务的状态完整性与执行时间，同时保留 EVL 与 Linux 的协作。建议从 [35 安全目标与验证方案](35-security-model-and-evaluation.md) 阅读，再看 [26 Z/z 方法](26-zz-method.md)及实现记录。
+
+早期工作从把 EVL 对宿主 Linux 的依赖迁移到 LKL 开始，之后发展为可信状态划分、跨边界依赖截断和强制隔离设计。LKL 是可选实现手段之一，不等于安全目标本身。
 
 ## 目录
 
@@ -37,6 +39,14 @@
 | [30-control-policy.md](30-control-policy.md) | **谁能控制 EVL 线程（可单独阅读）**：安全假设"EVL 线程都可信、其他任务不可信"；EVL 原来"拿到 fd 就有权限"与 Linux 凭证检查的对比；规则 `evl_may_control()` = 调用者是 EVL 线程；盘点 z 的全部控制入口并改 8 处（线程 7 个控制 ioctl、TP/quota 控制、quota 周期、gravity 的 sysfs 和 latmus、时钟设时、有用户线程时拒绝停核心）；对用户态和工具的影响；不改的：Linux 自己的信号/ptrace/亲和性、数据通道、查询；剩下的问题：谁能 attach |
 | [commits/](commits/README.md) | 内核四个提交与 libevl 两个提交的逐提交说明、配套关系和验证范围 |
 | [31-project-handover-2026-11-16.md](31-project-handover-2026-11-16.md) | 接手时的项目理解与状态快照；后续收尾见 commits 与进度日志 |
+| [32-thread-change-review.md](32-thread-change-review.md) | thread 改造复盘：四次直接修改、关联组件影响、当前身份与生命周期边界；锁外名字访问、join/drain 顺序、中继跨 CPU 在途状态、attach/stop 竞争及遗留错误路径的静态分析、修复方向和验证矩阵 |
+| [33-thread-lifecycle-guide.md](33-thread-lifecycle-guide.md) | thread.c 生命周期源码导读：核心结构逐字段说明，用户/内核/root 创建，调度与阶段切换，等待和时间事件，控制/信号/ptrace，观测、退出与回收；覆盖全部 101 个函数名，附源码行号索引 |
+| [34 安全目标海报生成脚本](figs/src/security-goals-poster.py) | 一页 A3：强攻击模型下的安全目标、原版与目标架构对照、四类保护方法、1 ms 控制任务完整样例、验收与实现状态。可在本地生成海报。 |
+| [35-security-model-and-evaluation.md](35-security-model-and-evaluation.md) | **当前安全目标与验证方案**：先定义攻击者，再明确任务须保持的性质；以 1 ms 控制任务解释原版与目标设计、应用改动、安全方法、系统对比、攻击验证和公平性能实验 |
+| [36-oob-thread-notification-code-walkthrough.md](36-oob-thread-notification-code-walkthrough.md) | OOB 定向事件通知逐段源码导读：从现有测试出发，跟踪 B 等待、A 标记、释放互斥锁、唤醒与重新持锁；对照两个同名 evl_signal_thread、Linux 信号与 inband_event_notify |
+| [37-xenomai-benefits-and-preservation-goals.md](37-xenomai-benefits-and-preservation-goals.md) | Xenomai 的优势与安全改写后的五项目标：区分 Linux 服务和软件生态，对比同核共享、异步协作及其他实时方案，明确恶意 Linux 防护是新增目标 |
+| [38-thermal-loop-walkthrough.md](38-thermal-loop-walkthrough.md) | 温控小应用的设计和运行全流程：实时控制与 Linux CSV 记录、每阶段的代码和依赖、后续要替换的启动／句柄／退出路径；现阶段作为改写对象，尚非安全验收测试 |
+| [39-real-time-architectures-compared.md](39-real-time-architectures-compared.md) | 用同一个温控任务比较 PREEMPT_RT、独立 RTOS、Jailhouse、Xen 专核与 RTDS、Xenomai，沿定时唤醒、CPU 分配和 Linux 失陷后的权限解释各自的取舍 |
 | [impl-shared-state/](impl-shared-state/) | 按 13 §11 改造 proxy.c / work.c 的设计与修改记录：删除 `proxy_oob_poll` 对目标文件的转发、`O_NONBLOCK` 镜像、oob → inband 中继另建一份（含补丁） |
 | [log.md](log.md) | 进度日志 |
 | [figs/](figs/) | 图（`figs/ref/` 是风格参考图）：`build-and-helper.svg` 编译流程与 helper 迁移；`oob-irq-work.svg` oob → inband 交接；`irq-work-fields.svg` irq_work 路径的函数归属与字段读写（`src/gen_fields.py` 生成）|
