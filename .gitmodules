@@ -13,7 +13,3 @@
 	url = https://github.com/KuanKuanQAQ/lkl.git
 	branch = evl-glue
 	shallow = true
-[submodule "linux-evl-orig"]
-	path = linux-evl-orig
-	url = https://github.com/KuanKuanQAQ/linux-evl.git
-	shallow = true

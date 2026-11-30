@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1980" viewBox="0 0 1400 1980" role="img" aria-labelledby="title desc">
+<title id="title">Xenomai 安全改造：安全目标、保护方法与完整样例</title>
+<desc id="desc">一页中文技术海报。对照原版 EVL 与受保护的目标系统；包括强攻击模型、四层防护、1 毫秒控制任务样例、故障验收和实现状态。所有安全保证标为设计目标。</desc>
+<rect x="0" y="0" width="1400" height="1980" rx="0" fill="#F3F6F7" stroke="none" stroke-width="1.2"/>
+<rect x="0" y="0" width="1400" height="210" rx="0" fill="#152E3F" stroke="none" stroke-width="1.2"/>
+<text x="48" y="46.480000000000004" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#A9DAD4">XENOMAI 4  /  EVL × LKL  /  Z · z</text>
+<text x="48" y="108.97999999999999" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="43" text-anchor="start" fill="#FFFFFF">从实时调度，到受保护的实时执行</text>
+<text x="48" y="157.64" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="24" text-anchor="start" fill="#FFFFFF">Linux 可被攻破；关键任务仍须守住状态、控制流与截止时间。</text>
+<text x="48" y="189.76" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="16" text-anchor="start" fill="#C4D8E2">设计共识草案 · 2026-11-16    ｜    本页描述目标架构，不代表现有版本已实现全部保证</text>
+<rect x="48" y="232" width="36" height="32" rx="8" fill="#087B72" stroke="none" stroke-width="1.2"/>
+<text x="66" y="253.34" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="19" text-anchor="middle" fill="#FFFFFF">01</text>
+<text x="96" y="254.5" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="25" text-anchor="start" fill="#152E3F">安全目标</text>
+<text x="1352" y="251.76" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="16" text-anchor="end" fill="#4C6372">适用前提：可信启动、可信硬件与固件；关键应用及最小底座经过审查</text>
+<rect x="48" y="278" width="1304" height="116" rx="16" fill="#FFFFFF" stroke="none" stroke-width="1.2"/>
+<text x="69" y="313.06" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="21" text-anchor="start" fill="#AF4640">攻击者</text>
+<text x="170" y="309.34" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="19" text-anchor="start" fill="#152E3F">可劫持 Linux 内核控制流、操纵 z 内存、伪造或重复请求、停止服务。阻止绕过门执行敏感操作是防御结果，不是假设攻击者自律。</text>
+<line x1="70" y1="353" x2="1330" y2="353" stroke="#D5E1E6" stroke-width="2"/>
+<text x="70" y="381.34" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="19" text-anchor="start" fill="#087B72">保护完整性：代码 / 数据 / 上下文</text>
+<text x="505" y="381.34" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="19" text-anchor="start" fill="#087B72">保护时间：不等待 z 推进</text>
+<text x="932" y="381.34" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="19" text-anchor="start" fill="#087B72">故障时：继续运行或按时降级</text>
+<rect x="48" y="418" width="36" height="32" rx="8" fill="#087B72" stroke="none" stroke-width="1.2"/>
+<text x="66" y="439.34" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="19" text-anchor="middle" fill="#FFFFFF">02</text>
+<text x="96" y="440.5" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="25" text-anchor="start" fill="#152E3F">原版是什么样，我们要改成什么样</text>
+<text x="1352" y="437.76" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="16" text-anchor="end" fill="#4C6372">stage 决定调度；Z/z 决定信任。inband 中的可信门也必须受保护。</text>
+<rect x="48" y="466" width="640" height="358" rx="16" fill="#FFFFFF" stroke="none" stroke-width="1.2"/>
+<rect x="712" y="466" width="640" height="358" rx="16" fill="#FFFFFF" stroke="none" stroke-width="1.2"/>
+<rect x="68" y="482" width="190" height="30" rx="7" fill="#FCF0EC" stroke="none" stroke-width="1.2"/>
+<text x="163.0" y="500.76" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="16" text-anchor="middle" fill="#AF4640">原版 EVL 的典型模型</text>
+<rect x="732" y="482" width="202" height="30" rx="7" fill="#EAF6F2" stroke="none" stroke-width="1.2"/>
+<text x="833.0" y="500.76" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="16" text-anchor="middle" fill="#087B72">本项目的目标模型</text>
+<rect x="68" y="528" width="600" height="83" rx="10" fill="#EDF3FD" stroke="none" stroke-width="1.2"/>
+<text x="86" y="559.06" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="21" text-anchor="start" fill="#215CC0">同一 Linux 应用 / 地址空间</text>
+<text x="86" y="589.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#152E3F">普通线程创建 → attach → 实时线程可在 ib / oob 间切换</text>
+<line x1="368" y1="614" x2="368" y2="635" stroke="#4C6372" stroke-width="2.4"/>
+<line x1="368" y1="635" x2="363.20574461395796" y2="626.2241743810963" stroke="#4C6372" stroke-width="2.4"/>
+<line x1="368" y1="635" x2="372.79425538604204" y2="626.2241743810963" stroke="#4C6372" stroke-width="2.4"/>
+<rect x="68" y="640" width="289" height="66" rx="10" fill="#EAF6F2" stroke="none" stroke-width="1.2"/>
+<rect x="379" y="640" width="289" height="66" rx="10" fill="#FCF0EC" stroke="none" stroke-width="1.2"/>
+<text x="212" y="668.34" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="19" text-anchor="middle" fill="#087B72">EVL：调度与实时服务</text>
+<text x="212" y="693.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="middle" fill="#4C6372">优先于 Linux 执行</text>
+<text x="523" y="668.34" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="19" text-anchor="middle" fill="#AF4640">Linux：任务与资源管理</text>
+<text x="523" y="693.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="middle" fill="#4C6372">仍可影响应用内存与底层状态</text>
+<line x1="378" y1="674" x2="358" y2="674" stroke="#AF4640" stroke-width="2.4"/>
+<line x1="358" y1="674" x2="366.77582561890375" y2="669.205744613958" stroke="#AF4640" stroke-width="2.4"/>
+<line x1="358" y1="674" x2="366.77582561890375" y2="678.794255386042" stroke="#AF4640" stroke-width="2.4"/>
+<text x="70" y="742.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#152E3F">有实时 API 使用约束，但没有针对恶意 Linux 的完整隔离。</text>
+<text x="70" y="769.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#152E3F">attach 不会验证应用历史；oob 也不等于内存已受保护。</text>
+<text x="70" y="796.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#152E3F">普通 Linux 系统服务通常使调用线程回到 inband。</text>
+<rect x="732" y="528" width="600" height="106" rx="10" fill="#EAF6F2" stroke="#087B72" stroke-width="1.2"/>
+<text x="750" y="558.92" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="22" text-anchor="start" fill="#087B72">Z  可信实时执行</text>
+<text x="750" y="590.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#152E3F">关键应用：代码、私有数据、栈、寄存器上下文</text>
+<text x="750" y="618.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#152E3F">EVL 核心 + 必要 helper + 可信中断 / 时钟 / I/O 路径</text>
+<rect x="942" y="645" width="180" height="35" rx="8" fill="#152E3F" stroke="none" stroke-width="1.2"/>
+<text x="1032" y="666.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="middle" fill="#FFFFFF">可信门 · 校验与限额</text>
+<line x1="1032" y1="645" x2="1032" y2="635" stroke="#087B72" stroke-width="2.4"/>
+<line x1="1032" y1="635" x2="1036.794255386042" y2="643.7758256189037" stroke="#087B72" stroke-width="2.4"/>
+<line x1="1032" y1="635" x2="1027.205744613958" y2="643.7758256189037" stroke="#087B72" stroke-width="2.4"/>
+<line x1="1032" y1="681" x2="1032" y2="694" stroke="#087B72" stroke-width="2.4"/>
+<line x1="1032" y1="694" x2="1027.205744613958" y2="685.2241743810963" stroke="#087B72" stroke-width="2.4"/>
+<line x1="1032" y1="694" x2="1036.794255386042" y2="685.2241743810963" stroke="#087B72" stroke-width="2.4"/>
+<rect x="732" y="697" width="600" height="59" rx="10" fill="#FCF0EC" stroke="none" stroke-width="1.2"/>
+<text x="750" y="723.34" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="19" text-anchor="start" fill="#AF4640">z  Linux 内核 / 日志 / 界面 / 普通网络服务</text>
+<text x="750" y="748.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">只经受控接口交换信息，不拥有 Z 的状态和保护配置</text>
+<text x="733" y="793.34" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="19" text-anchor="start" fill="#087B72">同一 CPU：实时任务优先，空闲时间交给 Linux。</text>
+<rect x="48" y="846" width="36" height="32" rx="8" fill="#087B72" stroke="none" stroke-width="1.2"/>
+<text x="66" y="867.34" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="19" text-anchor="middle" fill="#FFFFFF">03</text>
+<text x="96" y="868.5" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="25" text-anchor="start" fill="#152E3F">安全方法：边界改造与强制执行缺一不可</text>
+<rect x="48" y="894" width="640" height="171" rx="16" fill="#FFFFFF" stroke="none" stroke-width="1.2"/>
+<rect x="68" y="910" width="32" height="30" rx="7" fill="#EAF6F2" stroke="none" stroke-width="1.2"/>
+<text x="84.0" y="928.76" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="16" text-anchor="middle" fill="#087B72">A</text>
+<text x="113" y="928.92" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="22" text-anchor="start" fill="#152E3F">切断依赖</text>
+<text x="68" y="964.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#4C6372">可信状态私有化；跨域输入复制、校验。</text>
+<text x="68" y="990.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#4C6372">拆分 z / Z 的锁与 metadata；通知异步转交。</text>
+<text x="68" y="1016.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#4C6372">可信门可持 Z 锁，但持锁推进不依赖 z。</text>
+<text x="68" y="1042.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#4C6372">等待者数量、嵌套锁和调用成本必须有界。</text>
+<rect x="712" y="894" width="640" height="171" rx="16" fill="#FFFFFF" stroke="none" stroke-width="1.2"/>
+<rect x="732" y="910" width="32" height="30" rx="7" fill="#EAF6F2" stroke="none" stroke-width="1.2"/>
+<text x="748.0" y="928.76" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="16" text-anchor="middle" fill="#087B72">B</text>
+<text x="777" y="928.92" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="22" text-anchor="start" fill="#152E3F">保护完整执行状态</text>
+<text x="732" y="964.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#4C6372">可信配置启动；在应用首次执行前建立保护。</text>
+<text x="732" y="990.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#4C6372">保护内核与应用的代码、数据、栈和上下文。</text>
+<text x="732" y="1016.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#4C6372">页表 / PKS / 其他硬件机制按平台组合选型。</text>
+<text x="732" y="1042.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#4C6372">保护物理页的全部映射，阻断别名与 DMA 绕过。</text>
+<rect x="48" y="1083" width="640" height="171" rx="16" fill="#FFFFFF" stroke="none" stroke-width="1.2"/>
+<rect x="68" y="1099" width="32" height="30" rx="7" fill="#EAF6F2" stroke="none" stroke-width="1.2"/>
+<text x="84.0" y="1117.76" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="16" text-anchor="middle" fill="#087B72">C</text>
+<text x="113" y="1117.92" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="22" text-anchor="start" fill="#152E3F">收回敏感操作</text>
+<text x="68" y="1153.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#4C6372">敏感指令与保护配置更新只允许经可信门。</text>
+<text x="68" y="1179.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#4C6372">扫描所有可执行字节，包括非对齐与跨页组合。</text>
+<text x="68" y="1205.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#4C6372">代码写保护；新代码与运行时修改须重新验证。</text>
+<text x="68" y="1231.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#4C6372">门须防中途跳入，并保护返回、中断和异常路径。</text>
+<rect x="712" y="1083" width="640" height="171" rx="16" fill="#FFFFFF" stroke="none" stroke-width="1.2"/>
+<rect x="732" y="1099" width="32" height="30" rx="7" fill="#EAF6F2" stroke="none" stroke-width="1.2"/>
+<text x="748.0" y="1117.76" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="16" text-anchor="middle" fill="#087B72">D</text>
+<text x="777" y="1117.92" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="22" text-anchor="start" fill="#152E3F">守住实时执行机会</text>
+<text x="732" y="1153.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#4C6372">硬中断、时钟、关键设备控制纳入可信底座。</text>
+<text x="732" y="1179.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#4C6372">限制请求频率、缓冲容量与处理预算。</text>
+<text x="732" y="1205.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#4C6372">拒绝无限等待 Linux；超限时丢弃、拒绝或降级。</text>
+<text x="732" y="1231.48" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="18" text-anchor="start" fill="#4C6372">共享缓存 / 内存干扰另行分析；扫描不能替代它。</text>
+<rect x="48" y="1278" width="36" height="32" rx="8" fill="#087B72" stroke="none" stroke-width="1.2"/>
+<text x="66" y="1299.34" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="19" text-anchor="middle" fill="#FFFFFF">04</text>
+<text x="96" y="1300.5" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="25" text-anchor="start" fill="#152E3F">完整样例：每毫秒一次电机控制</text>
+<text x="1352" y="1297.76" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="16" text-anchor="end" fill="#4C6372">样例周期与截止时间均为 1 ms：设计参数，尚非实测结果</text>
+<rect x="48" y="1326" width="1304" height="359" rx="16" fill="#FFFFFF" stroke="none" stroke-width="1.2"/>
+<rect x="68" y="1344" width="298" height="132" rx="10" fill="#EAF6F2" stroke="none" stroke-width="1.2"/>
+<text x="83" y="1375.06" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="21" text-anchor="start" fill="#087B72">① 可信创建</text>
+<text x="83" y="1408.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">受保护配置指定任务与预算</text>
+<text x="83" y="1433.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">准备内存 / 栈 / 实时设备</text>
+<text x="83" y="1458.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">建立 Linux 任务与 EVL 状态</text>
+<line x1="368" y1="1408" x2="387" y2="1408" stroke="#4C6372" stroke-width="2.4"/>
+<line x1="387" y1="1408" x2="378.22417438109625" y2="1412.794255386042" stroke="#4C6372" stroke-width="2.4"/>
+<line x1="387" y1="1408" x2="378.22417438109625" y2="1403.205744613958" stroke="#4C6372" stroke-width="2.4"/>
+<rect x="390" y="1344" width="298" height="132" rx="10" fill="#EAF6F2" stroke="none" stroke-width="1.2"/>
+<text x="405" y="1375.06" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="21" text-anchor="start" fill="#087B72">② 实时运行</text>
+<text x="405" y="1408.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">传感器 → 控制算法 → 执行器</text>
+<text x="405" y="1433.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">只走经审查的 oob 服务路径</text>
+<text x="405" y="1458.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">不等待文件、网络或普通驱动</text>
+<line x1="690" y1="1408" x2="709" y2="1408" stroke="#4C6372" stroke-width="2.4"/>
+<line x1="709" y1="1408" x2="700.2241743810963" y2="1412.794255386042" stroke="#4C6372" stroke-width="2.4"/>
+<line x1="709" y1="1408" x2="700.2241743810963" y2="1403.205744613958" stroke="#4C6372" stroke-width="2.4"/>
+<rect x="712" y="1344" width="298" height="132" rx="10" fill="#EDF3FD" stroke="none" stroke-width="1.2"/>
+<text x="727" y="1375.06" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="21" text-anchor="start" fill="#215CC0">③ 异步 Linux 协作</text>
+<text x="727" y="1408.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">状态经 xbuf / proxy 输出</text>
+<text x="727" y="1433.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">Linux 做界面、日志和上传</text>
+<text x="727" y="1458.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">命令经门校验、限额后接纳</text>
+<rect x="1034" y="1344" width="298" height="132" rx="10" fill="#EAF6F2" stroke="none" stroke-width="1.2"/>
+<text x="1049" y="1375.06" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="21" text-anchor="start" fill="#087B72">④ 故障与退出</text>
+<text x="1049" y="1408.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">超时或通信异常：按策略降级</text>
+<text x="1049" y="1433.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">停止输出并撤销可信访问</text>
+<text x="1049" y="1458.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">Linux 清理不阻塞其他实时任务</text>
+<text x="70" y="1489.32" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="12" text-anchor="start" fill="#4C6372">② 持续控制，③ 异步辅助，④ 由可信侧触发；关键循环不等待 Linux 完成，也不以 Linux 释放资源为退出前提。</text>
+<line x1="70" y1="1493" x2="1330" y2="1493" stroke="#D5E1E6" stroke-width="2"/>
+<text x="70" y="1524.34" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="19" text-anchor="start" fill="#AF4640">攻击 / 故障注入</text>
+<text x="548" y="1524.34" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="19" text-anchor="start" fill="#087B72">目标行为与验收</text>
+<text x="70" y="1556.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">日志消费者卡住 / 缓冲区填满</text>
+<text x="548" y="1556.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">日志丢弃或返回失败；控制周期不能跟着等。</text>
+<text x="70" y="1587.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">改写控制状态 / 跳进敏感指令 / 恶意重映射</text>
+<text x="548" y="1587.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">访问或操作被阻断；检查状态完整性与门的返回路径。</text>
+<text x="70" y="1618.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">非法参数 / 请求洪泛 / Linux CPU 忙循环</text>
+<text x="548" y="1618.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">拒绝或限额；可信抢占有效，在约定干扰下检查截止时间。</text>
+<text x="70" y="1649.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">Linux 失联 / 缺少新的有效命令</text>
+<text x="548" y="1649.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">可信侧自行检测超时，按应用定义进入预定状态。</text>
+<text x="70" y="1682.04" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="14" text-anchor="start" fill="#4C6372">仅在可信输入与设备链成立时保证控制流程；数值合法不代表命令可信，业务授权仍需单独设计。</text>
+<rect x="48" y="1706" width="36" height="32" rx="8" fill="#087B72" stroke="none" stroke-width="1.2"/>
+<text x="66" y="1727.34" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="19" text-anchor="middle" fill="#FFFFFF">05</text>
+<text x="96" y="1728.5" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="25" text-anchor="start" fill="#152E3F">承诺边界与当前进度</text>
+<rect x="48" y="1752" width="640" height="146" rx="16" fill="#FFFFFF" stroke="none" stroke-width="1.2"/>
+<rect x="712" y="1752" width="640" height="146" rx="16" fill="#FFFFFF" stroke="none" stroke-width="1.2"/>
+<text x="68" y="1784.06" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="21" text-anchor="start" fill="#152E3F">目标边界</text>
+<text x="68" y="1814.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">不保证 Linux 服务可用，不把普通 Linux 调用变成实时调用。</text>
+<text x="68" y="1837.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">不承诺修复可信应用自身的逻辑漏洞或抵御硬件 / 固件失陷。</text>
+<text x="68" y="1860.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">第一版：静态关键任务；关键循环不切入 Linux。</text>
+<text x="68" y="1883.62" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="17" text-anchor="start" fill="#152E3F">时间保证需资源上限与干扰分析，不能仅凭压力测试。</text>
+<text x="732" y="1784.06" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="21" text-anchor="start" fill="#087B72">已做部分改造 ≠ 已完成安全隔离</text>
+<text x="732" y="1813.76" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="16" text-anchor="start" fill="#152E3F">已有：通知中继、xbuf / proxy 拆分、thread 路径截断与权限收紧。</text>
+<text x="732" y="1836.76" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="16" text-anchor="start" fill="#152E3F">待做：应用保护、可信创建、硬件隔离、敏感操作门与扫描。</text>
+<text x="732" y="1859.76" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="16" text-anchor="start" fill="#152E3F">待验：故障处理、完整锁链、时间上界及攻击绕过测试。</text>
+<text x="732" y="1882.76" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="16" text-anchor="start" fill="#152E3F">“已 attach”不足以证明可信身份，现有控制策略仍需强化。</text>
+<text x="48" y="1932.9" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="15" text-anchor="start" fill="#4C6372">依据：EVL 官方模型 [1] · Z/z 方法 [2] · Nested Kernel [3] · ERIM 二进制检查 [4]</text>
+<text x="48" y="1955.18" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="13" text-anchor="start" fill="#4C6372">[1] v4.xenomai.org/overview/   [2] docs/lrk/26-zz-method.md   [3] nestedkernel/PerspicuOS   [4] USENIX Security 2019 ERIM</text>
+<text x="1352" y="1932.9" font-family="Noto Sans CJK SC,Microsoft YaHei,Droid Sans Fallback,sans-serif" font-size="15" text-anchor="end" fill="#087B72">设计目标 / 未完成部署</text>
+<a href="https://v4.xenomai.org/overview/"><rect x="48" y="1942" width="252" height="23" fill="transparent"/></a>
+<a href="https://github.com/nestedkernel/PerspicuOS"><rect x="655" y="1942" width="303" height="23" fill="transparent"/></a>
+<a href="https://www.usenix.org/system/files/sec19-vahldiek-oberwagner_0.pdf"><rect x="958" y="1942" width="394" height="23" fill="transparent"/></a>
+</svg>

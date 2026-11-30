@@ -41,7 +41,7 @@
 | [31-project-handover-2026-11-16.md](31-project-handover-2026-11-16.md) | 接手时的项目理解与状态快照；后续收尾见 commits 与进度日志 |
 | [32-thread-change-review.md](32-thread-change-review.md) | thread 改造复盘：四次直接修改、关联组件影响、当前身份与生命周期边界；锁外名字访问、join/drain 顺序、中继跨 CPU 在途状态、attach/stop 竞争及遗留错误路径的静态分析、修复方向和验证矩阵 |
 | [33-thread-lifecycle-guide.md](33-thread-lifecycle-guide.md) | thread.c 生命周期源码导读：核心结构逐字段说明，用户/内核/root 创建，调度与阶段切换，等待和时间事件，控制/信号/ptrace，观测、退出与回收；覆盖全部 101 个函数名，附源码行号索引 |
-| [34 安全目标海报生成脚本](figs/src/security-goals-poster.py) | 一页 A3：强攻击模型下的安全目标、原版与目标架构对照、四类保护方法、1 ms 控制任务完整样例、验收与实现状态。可在本地生成海报。 |
+| [34 安全目标海报（SVG）](figs/34-security-goals-poster.svg) · [生成脚本](figs/src/security-goals-poster.py) | 一页 A3：强攻击模型下的安全目标、原版与目标架构对照、四类保护方法、1 ms 控制任务完整样例、验收与实现状态。可在本地生成海报。 |
 | [35-security-model-and-evaluation.md](35-security-model-and-evaluation.md) | **当前安全目标与验证方案**：先定义攻击者，再明确任务须保持的性质；以 1 ms 控制任务解释原版与目标设计、应用改动、安全方法、系统对比、攻击验证和公平性能实验 |
 | [36-oob-thread-notification-code-walkthrough.md](36-oob-thread-notification-code-walkthrough.md) | OOB 定向事件通知逐段源码导读：从现有测试出发，跟踪 B 等待、A 标记、释放互斥锁、唤醒与重新持锁；对照两个同名 evl_signal_thread、Linux 信号与 inband_event_notify |
 | [37-xenomai-benefits-and-preservation-goals.md](37-xenomai-benefits-and-preservation-goals.md) | Xenomai 的优势与安全改写后的五项目标：区分 Linux 服务和软件生态，对比同核共享、异步协作及其他实时方案，明确恶意 Linux 防护是新增目标 |
@@ -50,6 +50,14 @@
 | [impl-shared-state/](impl-shared-state/) | 按 13 §11 改造 proxy.c / work.c 的设计与修改记录：删除 `proxy_oob_poll` 对目标文件的转发、`O_NONBLOCK` 镜像、oob → inband 中继另建一份（含补丁） |
 | [log.md](log.md) | 进度日志 |
 | [figs/](figs/) | 图（`figs/ref/` 是风格参考图）：`build-and-helper.svg` 编译流程与 helper 迁移；`oob-irq-work.svg` oob → inband 交接；`irq-work-fields.svg` irq_work 路径的函数归属与字段读写（`src/gen_fields.py` 生成）|
+
+## 原版内核对照
+
+历史文档中的 `linux-evl-orig` 对应[原版提交 5f5548b11fbd](https://github.com/KuanKuanQAQ/linux-evl/commit/5f5548b11fbd452dd73af0ea39beb85cbd2955f3)。需要在本地对照时，可单独克隆这个固定标签：
+
+```sh
+git clone --depth 1 --branch v6.12.96-cip28-evl2-rebase https://github.com/KuanKuanQAQ/linux-evl.git linux-evl-orig
+```
 
 ## 环境
 
