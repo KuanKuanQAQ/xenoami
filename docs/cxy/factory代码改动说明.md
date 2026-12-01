@@ -1,27 +1,39 @@
 # factory 代码改动说明
 
-> 对照实现：`linux-evl` 子仓库。原 `kernel/evl/factory.c`（969 行）已删除，由四份新文件接替。类型模块只改了“谁采样、谁排版、谁释放容器”。
+> 对照实现：`lkl`、`linux-evl`、`libevl` 三个子仓库。原 `kernel/evl/factory.c`（969 行）已删除，现由五份新文件（`factory_core.c`、`factory_boot.c`、`factory_lkl.c`、`factory_linux.c`、`factory_rofs.c`）配合 `lkl/arch/lkl/kernel/evl_vfs.c` 接替，实现“LKL 权威 `/dev/evl` + 域内标签 fd + 宿主只读镜像 `evl_rofs`”。
 
 读代码时先看这条链，再进单个文件：
 
 ```
-ioctl_clone_device          factory_lkl.c
-  fac->build                 各类型，仍负责自己的容器
-  evl_lkl_finish
-    evl_commit_element       factory_core.c   名字进入对象表，状态改为 LIVE
-    evl_host_publish         factory_linux.c  失败只打日志，不回滚对象
-    evl_lkl_private_fd       私有实例才安装 fd
-    fac->sample              类型把文本写入导出槽
-  evl_bind_file              文件里只留下 bind_id / bind_gen
+用户态可信路径（libevl）:
+  lkl_open("/dev/evl/<type>/clone") -> prctl(PR_OOB_SYSCALL, sys_evl_lkl_open)
+    evl_lkl_sys_open                factory_lkl.c
+      evl_lkl_exec_in_host0         lkl_host.c   切入 evl-lkl-boot 64KB OOB 栈
+        lkl_evl_fd_open             evl_vfs.c    在进程专属 LKL files_struct 中打开节点
+      返回带 EVL_LKL_FD_TAG (1<<29) 的域内 fd
 
-cat 属性
-  show()
-    evl_host_show            只读外壳上的 export_id，再拷快照文本
+  lkl_ioctl(efd, EVL_IOC_CLONE)     factory_lkl.c
+    ioctl_clone_device
+      fac->build                    各类型，仍负责自己的容器
+      evl_lkl_finish
+        evl_commit_element          factory_core.c   名字进入对象表，状态改为 LIVE
+        evl_lkl_publish_element     factory_lkl.c    public 对象写入 LKL /dev/evl 并同步 evl_rofs
+        evl_host_publish            factory_linux.c  仅建 sysfs 快照外壳（devt=0，无宿主 cdev）
+        evl_lkl_private_fd          私有实例在 LKL files_struct 安装匿名 fd
+        fac->sample                 类型把文本写入导出槽
+      evl_bind_file                 文件里只留下 bind_id / bind_gen
+
+宿主不可信路径:
+  open("/dev/evl/...", O_RDONLY)    factory_rofs.c   devtmpfs S_AUTOMOUNT 自动挂载只读 evl_rofs
+    写打开 / unlink / mkdir / mmap / EVL_IOC_CLONE / 变更 ioctl -> 一律 -EROFS
+    白名单 GET_* 查询与公开可读流 -> 经导出槽查找并只读访问
+  cat /sys/... 属性
+    evl_host_show                   只读外壳上的 export_id，再拷快照文本
 
 最后一次 evl_put_element
   evl_dispose_element
-    普通上下文：当场 evl_host_retire + fac->dispose
-    oob / 关中断 / workqueue：只挂 reclaim_list，回收线程再做同样两步
+    普通上下文：当场 evl_lkl_retire_element + evl_host_retire + fac->dispose
+    oob / 关中断 / workqueue：只挂 reclaim_list，回收线程再做同样步骤
 ```
 
 宿主拆设备在 `shell_drop_work()` 里，可信析构不等这个工作项。
@@ -72,19 +84,21 @@ bool has_efile;
 
 在 `CONFIG_EVL_NET` 下增加 `evl_net_publish_factory()` 声明，给 VLAN 位图更新和网络初始化用。
 
-## 2. 四个新文件
+## 2. 五个新文件与 LKL VFS 适配
 
-`kernel/evl/Makefile` 用下面四项替换 `factory.o`：
+`kernel/evl/Makefile` 用下面五项替换 `factory.o`：
 
 ```
-factory_core.o factory_boot.o factory_lkl.o factory_linux.o
+factory_core.o factory_boot.o factory_lkl.o factory_linux.o factory_rofs.o
 ```
 
-`kernel/evl/factory_internal.h` 只给这四份文件用。里面是三张表的结构：
+同时在 `lkl` 子仓库新增 `arch/lkl/include/asm/evl_vfs.h` 与 `arch/lkl/kernel/evl_vfs.c`，并在 `arch/lkl/Makefile` 的 `LKL_ENTRY_POINTS` 中导出 12 个 `lkl_evl_*` 接口，打包进 `linux-evl/kernel/evl/lkl_blob.o_shipped`。
 
-- `evl_factory_z`：每工厂一块。`slot_map` 是对象槽，`host_minor` 是宿主设备号，两张位图分开。`slot[]` 在提交后指向 element。`export_id` 给单例工厂（control、net、poll）用。
-- `evl_export`：固定 256 项。`snap` 是序号加 8 段文本。`shell` 指向宿主外壳，element 里不放这个指针。`retire_call` 的 cookie 是外壳，不是 element。
-- `evl_host_shell`：单独分配。`device` 和 `cdev` 都在这里。`drvdata` 指回外壳自己。`drop_work` 在宿主工作队列里拆设备，`rcu` 也在外壳上，用来等工作项返回后再释放外壳。
+`kernel/evl/factory_internal.h` 给这五份文件共用。核心结构：
+
+- `evl_factory_z`：每工厂一块。`slot_map` / `slot[]` / `gen[]` 是对象表，`lkl_minor` / `lkl_node_id` / `lkl_relpath` 记录 LKL VFS 节点，`rofs_id` 记录 `evl_rofs` 镜像节点，`export_id` 给单例工厂用。已移除宿主 `host_minor` 字符设备号位图。
+- `evl_export`：固定 256 项。`snap` 是序号加 8 段文本。`shell` 指向宿主 sysfs 外壳，element 里不放这个指针。`retire_call` 的 cookie 是外壳，不是 element。
+- `evl_host_shell`：单独分配，仅含 `struct device`（`devt = 0`，不再包含 `cdev`）。`drop_work` 在私有工作队列 `evl_shell_wq` 上拆 sysfs 设备，`rcu` 用于延迟释放外壳。
 
 阶段枚举 `EVL_STAGE_PREPARING` / `SEALED` / `STOPPING` 也在这个头里。
 
@@ -118,58 +132,36 @@ factory_core.o factory_boot.o factory_lkl.o factory_linux.o
 
 `evl_factory_snap_selftest()` 把序号钉成奇数，确认拷贝失败且缓冲仍是上一份 `"old\n"`，再发布 `"abi\n"` 并确认能读回。
 
-### `factory_linux.c`：宿主外壳
+### `factory_linux.c`：宿主 sysfs 外壳（无 cdev）
 
-`evl_host_boot_start()` 创建 class `evl` 和一段设备号。单例工厂用这个 class，节点名是 `evl/<名>`。可克隆工厂各自 `class_create(fac->name)`，实例节点名是 `evl/<类型>/<名>`。单例的 `type.devnode` 置空，避免盖住 class 的 `evl/%s`。
+`evl_host_boot_start()` 创建 class `evl`、私有拆壳工作队列 `evl_shell_wq` 并初始化 `evl_rofs`。已彻底移除 `alloc_chrdev_region()` 和 `cdev_add()`：所有宿主 `device` 的 `devt` 均为 `0`，只用于暴露 `/sys/devices/virtual/...` 只读快照，不再在宿主 `devtmpfs` 创建任何字符设备节点。
 
-`evl_host_publish()` 只给 public 或 core 对象建外壳。私有用户对象直接返回 0，不注册 device。public 对象另从 `host_minor` 取设备号并 `cdev_add`；只展示、不对外打开的 core 对象 `devt` 为 0，没有 cdev。属性组用工厂原来的 `fac->attrs`。外壳指针写入导出项，不写入 element。
+`evl_host_publish()` 只给 public 或 core 对象建 sysfs 外壳，私有用户对象直接返回 0。`evl_host_retire()` 用 `xchg` 拿走 `export->shell` 后通过 `evl_inband_notify_post()` 调度 `shell_drop_work()` 在 `evl_shell_wq` 上 `device_unregister` 并 `kfree_rcu`。
 
-`evl_host_add_frontend()` 注册 clone 节点或单例节点。clone 传入的属性组被丢掉，节点上没有实例属性。注册失败把 `z->domain_ok` 清掉并打印“没有宿主后备设备”。
+### `factory_rofs.c`：宿主只读 `/dev/evl` 镜像文件系统
 
-`evl_host_retire()` 用 `xchg` 拿走 `export->shell`，再 `evl_inband_notify_post()`。回调 `shell_retire_call()` 只把外壳标死并 `schedule_work()`。`shell_drop_work()` 里才 `cdev_del` 和 `device_unregister`，然后 `kfree_rcu` 外壳自己的 `rcu`。`evl_host_show()` 从 `dev_get_drvdata()` 拿外壳，外壳已死返回 `-ENODEV`，否则 `evl_export_copy()` 再 `sysfs_emit()`。
+注册 `evl_rofs`（超块强置 `SB_RDONLY | SB_NOEXEC | SB_NOSUID`，关闭 `FS_USERNS_MOUNT`），并在 `devtmpfs` 根下创建 `evl` 目录，设置 `S_AUTOMOUNT`、`DCACHE_NEED_AUTOMOUNT` 与常驻缓存的 `evl_rofs_automount_dops`（`evl_rofs_d_automount` 返回 `mnt_flags |= MNT_READONLY | MNT_NOEXEC | MNT_NOSUID` 且引用计数 ≥ 2 的挂载点；`evl_rofs_cleanup()` 会还原 `d_op` 并清除 `S_AUTOMOUNT`），用户访问 `/dev/evl` 时自动挂载。
 
-### `factory_lkl.c`：创建、打开、安装 fd
+目录与节点表动态反映 LKL `/dev/evl` 中的公开节点（`evl_rofs_publish_node` / `evl_rofs_unpublish_node` + `d_revalidate`），私有元素绝不发布到镜像中。所有非只读打开（`FMODE_WRITE` / `O_WRONLY` / `O_RDWR` / `O_CREAT` / `O_TRUNC` / `O_APPEND`）即使 `root` 持有 `CAP_DAC_OVERRIDE` 也一律 `-EROFS`；`.write = NULL`、`.mmap = NULL`、`EVL_IOC_CLONE` 与变更型 ioctl 返回 `-EROFS`；仅放行公共可读流（`read`/`poll`，且 `poll` 屏蔽 `EPOLLOUT | EPOLLWRNORM | EPOLLWRBAND`）与白名单只读查询 ioctl（其中 `EVL_CTLIOC_SCHEDCTL` 走 `evl_control_schedctl_ro()` 单次拷贝用户态参数杜绝 TOCTOU）。`evl_rofs_open()` 不长期 pin `evl_element` 也不占可信 `bindings[]` 槽：`read`/`ioctl` 仅在单次系统调用内经加锁的 `evl_export_element()` 临时绑定，`poll` 仅按需懒绑定且受全局上限 `EVL_ROFS_MAX_POLL_PINS`（128）约束。
 
-`evl_lkl_fd_install()` 是唯一的 `fd_install()` 调用点，并给 `evl_lkl_installs` 计数。当前镜像没有嵌套的 `lkl_start_kernel()`，这个函数仍调用宿主的 `fd_install()`。域内身份不靠这次安装得到，而靠随后写入的绑定 ID。
+### `factory_lkl.c`：LKL VFS 权威节点与域内 fd 表
 
-`evl_lkl_private_fd()` 沿用匿名 inode：先换成空 `fops` 再绑定，绑定成功后换回类型的 `fops`，然后 `get_unused_fd_flags` 和 `evl_lkl_fd_install()`。绑定带一次额外引用，对应文件释放时的那次 put。
+彻底移除宿主 `fd_install()`，并让 `kernel/evl/file.c` 中的 `evl_get_file()` 移除宿主 `CLASS(fd, f)`（`fdget`），统一通过 `evl_is_lkl_fd()` 严格校验 `EVL_LKL_FD_TAG`（`1 << 29`，同时拒绝第 30 位伪造与越界槽号）并走 `evl_lkl_get_file()` 在 EVL 私有堆完成 O(1) OOB 安全查找：
 
-`evl_lkl_finish()` 是提交点：
+1. **每进程独立 fd 表与 `fork()` 语义**：在 `struct oob_mm_state` 中增加 `struct evl_lkl_proc_files *lkl_pfiles`，每个进程首次调用 `lkl_open` 或安装匿名 fd 时经 `evl_lkl_exec_in_host0()` 在 LKL 内分配独立 `struct files_struct`（位于 `EVL_MEM_LKL_RAM`）；进程退出时由 `evl_flush_oob_mm()` 自动调用 `evl_lkl_cleanup_proc_files()` 关闭全部 LKL fd 并释放。`fork()` 新建 `mm` 会将 `lkl_pfiles` 清零，子进程不继承父进程的 LKL fd，残留的父进程 tagged fd 在子进程内一律返回 `-EBADF`。
+2. **8 个域内系统调用**：在 `include/uapi/evl/syscall-abi.h` 与 `kernel/evl/syscall.c` 新增 `sys_evl_lkl_open`（5）至 `sys_evl_lkl_mmap`（12，校验 `ctlfd` 具备 `FMODE_READ | FMODE_WRITE`）；在 `do_oob_syscall()` 中优先传播 `force_inband_call`，使尚未 `evl_attach_self()` 的线程也能调用 `lkl_open`；在 `do_inband_syscall()` 中对带合法 `EVL_LKL_FD_TAG` 的原生 fd 系统调用透明路由（其中 `dup2` 要求目标 `newfd` 也带合法 tag 且失败时保留原活槽，`dup3(fd, fd, flags)` 按规范返回 `-EINVAL`）。
+3. **匿名域内 fd 失败契约**：`evl_lkl_install_anon_file()` 统一取代私有元素、`clock.c`（`new_timerfd`）和 `net/dev.c`（`dev_allocfd`）对宿主 `anon_inode_getfd` 的依赖，并保证失败返回 `< 0` 时绝不调用 `fops->release` 且自动回滚 `evl_open_file`/`evl_bind_file`，由调用方统一负责自身对象释放。
+4. **O(1) 位图管理与无死锁/无串扰释放**：`lkl_nodes` 与 `df_table` 均改用位图 O(1) 分配、`evl_element.lkl_node_id` 实现 O(1) 回收；LKL 内 `evl_vfs.c` 同步刷新延迟 `fput`，回调 `evl_lkl_on_file_release()` 在 OOB 持锁下入队，随后由 `evl_lkl_exec_in_host0_collect()` 在释放 `lkl_exec_mutex` 前交回本次调用者的局部链表，再通过 `df->refs`（`refcount_t`）递减释放，既避免跨进程串扰，也避免阻塞 `lkl_read()` 期间调用 `lkl_close()` 陷入不可中断 `D` 状态。封存后 `evl_bind_file()` 不再回退至宿主 `kzalloc`。
 
-1. `evl_commit_element()`。私有且非 core 的失败在这里 `evl_dispose_element()`；public 留给调用者处理，避免和原来的错误路径重复释放。
-2. public 或 core 调用 `evl_host_publish()`。失败只 `printk`，函数继续返回成功。
-3. 私有、非 core、非 owned 才安装匿名 fd。
-4. 调用 `fac->sample()`。
+### `factory_boot.c`：启动衔接、8 项自检与封存
 
-`ioctl_clone_device()` 先看 `evl_is_running()`，再看 `evl_factory_clone_status()`。工厂从 `i_cdev` 反查到 `evl_host_shell`，再取 `shell->fac`，不再 `container_of` 到 `evl_factory`。`build()` 之后 `evl_lkl_finish()`，再 `evl_bind_file(filp, e, false, false)`：这次绑定不另加引用，它消耗 `evl_init_element()` 留下的那次初始引用。用户态拿回的 `minor` 是 `e->slot`。
+移除旧的 `-ENOSYS` 占位函数 `evl_lkl_try_start()`，拆分启动期为两段以解决 `thread` 工厂与 LKL 线程池的双向依赖：
 
-`evl_open_element()` 从 `i_cdev` 得到外壳，用 `export_id` 和外壳记下的 `gen` 找对象，pin 之后绑定。外壳已死、代次不符或对象已退役，返回 `-ENODEV` 或 `-ESTALE`。
+1. `evl_late_init_factories()`：注册全部预建工厂（含 `thread`）并发布初始 sysfs 快照，**不封存**；
+2. `evl_lkl_init()`：启动 LKL 并在 `lkl_start_kernel()` 完成后立即调用 `lkl_evl_vfs_init(evl_lkl_on_file_release)` 初始化 LKL `/dev/evl`；
+3. `evl_factory_complete_lkl_boot()`：将所有已注册工厂与核心公开元素（如 `clock/monotonic`、`clock/realtime`、`evl-lkl-*`）补建到 LKL `/dev/evl` 与 `evl_rofs` 镜像，运行 8 项 `evl_factory_self_check()`（`abort`、`put`、`reclaim`、`snap`、`lkl-vfs`、`dup`、`rofs`、`seal`），全部通过后置 `EVL_STAGE_SEALED`。
 
-`evl_create_core_device()` 置上 `__EVL_CLONE_CORE`，必要时 `strscpy` 内核名字，走 `evl_lkl_finish()`，成功则 `boot_owner = true`。`evl_remove_element_device()` 只撤销导出并 `evl_host_retire()`，不调用类型 `dispose`。
-
-`evl_lkl_attach_factory()` 给 `EVL_FACTORY_SINGLE` 和 `EVL_FACTORY_CLONE` 注册前端。失败时把 `domain_ok` 清掉并返回 0，调用方不会再注册第二个同名设备。`evl_may_access_factory()` 仍读 `current_cred()`，只和工厂打开时记下的 `kuid` 比较；wchan 已经不走这条路径。
-
-`register_owned_element()` 仍把 `e->owned` 挂到 Dovetail 的 `oob_mm_state->elements`。进程退出时 `thread.c` 的 `drop_owned_elements()` 对这条链做 put。这条链还在宿主的进程状态上。
-
-### `factory_boot.c`：阶段和自检
-
-`evl_early_init_factories()`：阶段置 `PREPARING`，调用 `evl_lkl_try_start()`（当前只打印嵌套 LKL 未启动，返回 `-ENOSYS`，不失败），再 `evl_reclaim_start()`、`evl_host_boot_start()`，然后登记 `early_factories[]`（只有 clock）。
-
-`evl_late_init_factories()`：登记 control、thread、monitor、poll、xbuf、proxy、observable、random，以及按配置的 net、trace。然后 `evl_control_publish_factory()`、`evl_net_publish_factory()`（无网络配置时是空的弱符号），再 `evl_factory_self_check()`。自检成功才把阶段写成 `SEALED`。
-
-自检临时注册工厂 `zztest`，用只含一个 `evl_element` 的 `zz_obj`：
-
-| 步骤 | 断言 |
-|---|---|
-| `evl_dispose_element()` 连调两次 | `zz_dispose` 只跑一次 |
-| 提交后 `evl_put_element()`，再 dispose 一次 | 析构仍只跑一次 |
-| `evl_reclaim_force = true` 后 put | 析构在回收线程里完成，`evl_host_retire_waited` 仍为 0 |
-| `evl_factory_snap_selftest()` | 奇数序号不覆盖旧文本 |
-| public 对象 put 后 `flush_workqueue(system_wq)` | 析构已发生，且 `evl_host_retire_posts` 非 0 |
-| 封存前查 xbuf | `evl_factory_clone_status()` 为 0 |
-| 封存后 | 同一调用返回 `-EPERM` |
-
-清理路径先 `flush_workqueue(system_wq)`，让已经排队的外壳拆除用到还在的 class，然后再 `class_destroy`。
+封存策略：`EVL_STAGE_SEALED` 禁止动态调用 `evl_create_factory()`（`-EPERM`）与宿主侧 `clone`（`-EROFS`），但允许运行期可信域通过 LKL fd（`/dev/evl/<type>/clone`）正常克隆与管理实时对象。
 
 ## 3. 类型文件
 
@@ -249,6 +241,6 @@ factory_core.o factory_boot.o factory_lkl.o factory_linux.o
 
 `state`、`quota_period`、`gravity` 的属性模式仍是可写，拒绝发生在 `store()` 返回 `-EROFS`。net 四项是 `DEVICE_ATTR_RO`，写操作在 sysfs 层就被拒绝。
 
-封存在 `evl_factory_self_check()` 成功返回前设置。晚初始化完成后，预建工厂的 clone ioctl 返回 `-EPERM`。这不是“只拒绝某一种类型”。
+封存在 `evl_factory_complete_lkl_boot()` 通过 8 项自检后设置。封存后禁止动态新增工厂（`-EPERM`）与通过宿主 `/dev/evl` 执行 `clone`（`-EROFS`），但可信域通过 LKL fd 访问 `/dev/evl/<type>/clone` 仍可正常创建运行期实例。
 
-`evl_lkl_try_start()` 没有调用 `lkl_start_kernel()`。域内前端和宿主设备注册都还在这份内核里。分开的是数据结构：文件不持有 element 指针，外壳不持有 element 指针，析构不等待外壳释放。
+LKL VFS 与 `evl_rofs` 已完全闭合：`evl_lkl_try_start()` 占位已移除，`file.o` / `factory_lkl.o` / `factory_linux.o` 中不再有任何宿主 `fd_install` / `fdget` / `alloc_chrdev_region` / `cdev_add` 调用。`libevl` 同步在 `include/evl/syscall.h`、`lib/syscall.c`、`lib/sys.c`、`lib/thread.c`、`lib/clock.c`、`lib/timer.c`、`lib/sem.c`、`lib/mutex.c`、`lib/event.c`、`lib/flags.c`、`lib/observable.c`、`lib/tracing.c`、`lib/net.c` 完成全链路 `lkl_*` 适配，并经 QEMU + BusyBox 实机双模式验证通过。
